@@ -924,6 +924,17 @@ var dfmt=function(t){var d=new Date(t);return String(d.getDate()).padStart(2,"0"
 var digits=function(x){return String(x||"").replace(/\D/g,"")};
 var expOf=function(m){return m.e?new Date(m.e).getTime():0};
 var progOf=function(m){return (m.g||"ประกัน")+(m.c?" ("+m.c+")":"")};
+/* ข้อมูลลูกค้าในระบบเก็บแยกตามรถ: ประกัน/รอบเซอร์วิส/ประวัติ ต้องเป็นของ "รถคันนี้" (ทะเบียนตรง)
+   เบอร์เดียวกันแต่ทะเบียนอื่น = รถคันอื่นของลูกค้าคนเดิม ใช้แค่ดึงชื่อ/เบอร์ */
+function carCust(){
+  var pl=norm($("#plate").value);
+  if(!pl)return matchedCust();
+  return matchedCust().filter(function(m){return (S.listId&&S.listId===m.id)||(m.plate?norm(m.plate)===pl:true)});
+}
+function otherCars(){
+  var pl=norm($("#plate").value);if(!pl)return [];
+  return matchedCust().filter(function(m){return m.plate&&norm(m.plate)!==pl&&!(S.listId&&S.listId===m.id)});
+}
 function matchedCust(){
   var ph=digits($("#phone").value),pl=norm($("#plate").value);
   return S.customers.filter(function(m){
@@ -957,7 +968,7 @@ function lookup(){
   S.actWarr=[];
   var box=$("#custInfo"),pl=norm($("#plate").value);
   var hist=pl?S.jobs.filter(function(j){return norm(j.plate)===pl}).sort(function(a,b){return b.createdAt-a.createdAt}):[];
-  var mc=matchedCust();
+  var mc=matchedCust(),cc=carCust(),oc=otherCars();
   if(!pl&&!mc.length){box.textContent="";renderCands();return}
   var af=S.af||(S.af={});
   var fill=function(id,key,v){var el=$("#"+id),cur=el.value.trim();if(!cur||cur===af[key]){el.value=v||"";af[key]=v||""}};
@@ -965,7 +976,7 @@ function lookup(){
   if(src){fill("cname","n",src.name);fill("phone","p",src.phone);if(last&&!$("#color").value.trim()&&last.color)$("#color").value=last.color}
   else{fill("cname","n","");fill("phone","p","")}
   if(!S.editJobId&&!S.car){
-    var cl=last?{kind:last.kind||"car",car:last.car,cc:last.cc,prov:last.prov}:(mc[0]&&mc[0].c?{kind:"car",car:mc[0].c}:null);
+    var cl=last?{kind:last.kind||"car",car:last.car,cc:last.cc,prov:last.prov}:(cc[0]&&cc[0].c?{kind:"car",car:cc[0].c}:null);
     if(cl&&cl.car){
       if(cl.kind==="moto"||cl.kind==="motorcycle"){
         if(S.kind!=="moto")setKind("moto");
@@ -981,7 +992,7 @@ function lookup(){
   }
   if(last&&last.prov&&!$("#prov").value.trim())$("#prov").value=last.prov;
   var now=Date.now(),seen={},act=[];
-  mc.forEach(function(m){if(expOf(m)>now)act.push({n:progOf(m),exp:expOf(m)})});
+  cc.forEach(function(m){if(expOf(m)>now)act.push({n:progOf(m),exp:expOf(m)})});
   hist.forEach(function(j){
     if(j.legacy&&j.legacy.exp>now)act.push({n:j.legacy.n,exp:j.legacy.exp});
     (j.lines||[]).forEach(function(l){
@@ -992,7 +1003,7 @@ function lookup(){
   if(S.reg&&S.reg.e){var se=new Date(S.reg.e+"T23:59:59").getTime();if(se>now)act.push({n:"ป้ายรับประกัน "+S.reg.g,exp:se})}
   act=act.filter(function(a){var k=a.n+a.exp;if(seen[k])return false;seen[k]=1;return true});
   S.actWarr=act.filter(function(a){return a.n.indexOf("ป้ายรับประกัน ")!==0});
-  var msg=last?"ลูกค้าเดิม "+(last.name||"")+" · มาแล้ว "+hist.length+" ครั้ง · ล่าสุด "+dfmt(last.createdAt):(mc.length?"ลูกค้าเดิมจากฐานข้อมูลร้าน "+mc[0].n:"ลูกค้าใหม่ ยังไม่มีประวัติทะเบียนนี้ในระบบ");
+  var msg=last?"ลูกค้าเดิม "+(last.name||"")+" · มาแล้ว "+hist.length+" ครั้ง · ล่าสุด "+dfmt(last.createdAt):(cc.length?"ลูกค้าเดิมจากฐานข้อมูลร้าน "+(cc[0].n||""):oc.length?"ลูกค้าเดิม · รถคันนี้ยังไม่มีประวัติในระบบ (เคยมากับ "+oc.map(function(m){return (m.c||"รถ")+" "+m.plate}).join(", ")+")":"ลูกค้าใหม่ ยังไม่มีประวัติทะเบียนนี้ในระบบ");
   if(act.length)msg+=" · ยังอยู่ในประกัน: "+act.map(function(a){return a.n+" ถึง "+dfmt(a.exp)}).join(", ");
   box.textContent=msg;
   renderCands();
@@ -1005,7 +1016,7 @@ function lookup(){
     refresh()}
 }
 function upsertCustomer(job){
-  var cm=matchedCust()[0],c,force=false;
+  var cm=carCust()[0],c,force=false;
   if(cm){
     c=Object.assign({},cm);
     if(!c.plate)c.plate=job.plate;if(!c.n&&job.name)c.n=job.name;if(!c.p&&job.phone)c.p=job.phone;
@@ -1390,7 +1401,7 @@ function jobDoneNow(mi){
   return S.jobs.some(function(j){return norm(j.plate)===k&&(j.lines||[]).some(function(l){return l.g==="service"})&&mIdx(j.createdAt)===mi});
 }
 function warrState(){
-  var mc=matchedCust(),its=[],seen={},now=Date.now(),mi=mIdx(now);
+  var mc=carCust(),its=[],seen={},now=Date.now(),mi=mIdx(now);
   mc.forEach(function(m){progItem(m).forEach(function(i){its.push(i)})});
   stickerItems().forEach(function(i){its.push(i)});
   [$("#plate").value].concat(mc.map(function(m){return m.plate})).forEach(function(pl){var k=norm(pl);if(!k||seen[k])return;seen[k]=1;jobItems(pl).forEach(function(i){its.push(i)})});
@@ -2020,7 +2031,7 @@ function histChips(items){
 function renderHist(){
   var box=$("#histBar");
   if(S.page!==2||!S.ctx){box.innerHTML="";return}
-  var mc=matchedCust(),its=[],seen={};
+  var mc=carCust(),its=[],seen={};
   mc.forEach(function(m){progItem(m).forEach(function(i){its.push(i)})});
   var plates=[$("#plate").value].concat(mc.map(function(m){return m.plate}));
   plates.forEach(function(pl){var k=norm(pl);if(!k||seen[k])return;seen[k]=1;jobItems(pl).forEach(function(i){its.push(i)})});
@@ -2204,7 +2215,7 @@ function saveReg(auto){
   if(!plate){if(!auto)toast("กรอกทะเบียนรถก่อนบันทึก");return}
   if(!R.e){if(!auto)toast("ใส่วันหมดประกันก่อนบันทึก");return}
   S.regSaving=true;
-  var mc=matchedCust()[0];
+  var mc=carCust()[0];
   var c=mc?Object.assign({},mc):{n:"",p:"",c:"",plate:"",g:"",e:"",k:"",d:"",sv:[]};
   c.plate=c.plate||plate;c.n=c.n||$("#cname").value.trim();c.p=c.p||$("#phone").value.trim();
   if(S.car)c.c=S.car.label;
