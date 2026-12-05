@@ -578,6 +578,9 @@ var esc=function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){r
 var baht=function(n){return "฿"+Number(n||0).toLocaleString("th-TH")};
 var tintKey=function(t){return String(t).replace("|","_")};
 var norm=function(s){return String(s).toLowerCase().replace(/[^a-z0-9฀-๿]/g,"")};
+/* คีย์ทะเบียนสำหรับค้นประวัติ: ต้องมีตัวเลข ("ป้ายแดง" เฉยๆ ไม่นับ ไม่งั้นรถป้ายแดงทุกคันจะรวมประวัติกัน) */
+var pk=function(s){var n=norm(s||"");return /\d/.test(n)?n:""};
+var isRed=function(s){return /ป้ายแดง/.test(String(s||""))};
 
 var S={tab:"intake",page:1,nav:[],kind:"car",jobs:[],prices:{},draft:{},dirty:false,filter:"working",car:null,ctx:null,lines:[],checks:[],confirms:[],
   member:false,canWrite:true,mode:"local",loaded:false,slow:false,confirmDel:null,showText:null,saving:false,
@@ -613,7 +616,7 @@ var store=(function(){
       else{custCbs.push(cb);cb(mem.customers.slice())}
     },
     saveCustomer:function(c){
-      var o={n:c.n||"",p:c.p||"",c:c.c||"",plate:c.plate||"",g:c.g||"",e:c.e||"",k:c.k||"",d:c.d||"",sv:c.sv||[]};
+      var o={n:c.n||"",p:c.p||"",c:c.c||"",plate:c.plate||"",g:c.g||"",e:c.e||"",k:c.k||"",d:c.d||"",sv:c.sv||[]};if(c.redPlate)o.redPlate=c.redPlate;if(c.prov)o.prov=c.prov;
       if(db){var ref=c.id?db.doc("customers/"+c.id):db.collection("customers").doc();o.id=ref.id;return ref.set(o)}
       o.id=c.id||"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
       mem.customers=mem.customers.filter(function(x){return x.id!==o.id}).concat([o]);lsSet("cs-customers",mem.customers);
@@ -851,6 +854,8 @@ function goPage(n){
   if(n===2){
     if(!S.ctx){toast(S.kind==="moto"?"ใส่ขนาดเครื่องยนต์ (cc) ก่อน":"เลือกรุ่นรถก่อน");return}
     if(ctxMissing()){toast("รุ่นนี้ไม่มีในตาราง เลือกประเภทล้างรถและไซส์ฟิล์มให้ครบก่อน");renderPage();return}
+    var plv=$("#plate").value.trim();
+    if(isRed(plv)&&!pk(plv)){toast("ใส่เลขป้ายแดงด้วย (ตัวอักษรและตัวเลขบนป้าย) เพื่อเก็บประวัติรถคันนี้");S.edit=true;S.reveal=true;refresh();setTimeout(function(){var f=$("#plate");if(f&&!f.disabled){f.focus();try{f.setSelectionRange(f.value.length,f.value.length)}catch(x){}}},50);return}
     autoReg();
     var phd=$("#phone").value.replace(/\D/g,"");
     if(phd.length<9){
@@ -872,7 +877,7 @@ function repriceEdit(){
   });
   S.editCtx0=JSON.parse(JSON.stringify(n));
 }
-function isReturning(){var pl=norm($("#plate").value);return (pl&&S.jobs.some(function(j){return norm(j.plate)===pl}))||matchedCust().length>0}
+function isReturning(){var pl=pk($("#plate").value);return (pl&&S.jobs.some(function(j){return norm(j.plate)===pl}))||matchedCust().length>0}
 function fmtPhone(p){var d=String(p).replace(/\D/g,"");return d.length===10?d.slice(0,3)+"-"+d.slice(3,6)+"-"+d.slice(6):d.length===9?d.slice(0,2)+"-"+d.slice(2,5)+"-"+d.slice(5):String(p)}
 function renderPage(){
   renderReg();
@@ -899,7 +904,9 @@ function renderPage(){
   $("#p1").hidden=S.page!==1;$("#p2").hidden=S.page!==2;
   $("#bar1").hidden=S.page!==1;$("#bar2").hidden=S.page!==2;
   /* แก้ไขใบงาน: ทะเบียน/จังหวัด/สมาชิกล็อกไว้ แต่แก้ชื่อ เบอร์ สีรถได้ */
-  ["plate","prov","member"].forEach(function(i){var e=$("#"+i);if(e)e.disabled=!!S.editJobId});
+  /* ใบงานที่ยังไม่มีเลขทะเบียน (เช่น ใส่แค่ "ป้ายแดง") แก้ทะเบียน/จังหวัดได้ เพื่อให้เก็บประวัติได้ */
+  var ej=S.editJobId&&S.jobs.filter(function(j){return j.id===S.editJobId})[0],plOpen=!!ej&&!pk(ej.plate);
+  ["plate","prov","member"].forEach(function(i){var e=$("#"+i);if(e)e.disabled=!!S.editJobId&&!(plOpen&&i!=="member")});
   $$("#kind button").forEach(function(b){b.disabled=!!S.editJobId});
   var eb=$("#editBanner");eb.hidden=!S.editJobId;
   var ejd=S.editJobId&&S.jobs.filter(function(x){return x.id===S.editJobId})[0];$("#editUndoDone").hidden=!(ejd&&ejd.status==="done");
@@ -927,16 +934,22 @@ var progOf=function(m){return (m.g||"ประกัน")+(m.c?" ("+m.c+")":"")}
 /* ข้อมูลลูกค้าในระบบเก็บแยกตามรถ: ประกัน/รอบเซอร์วิส/ประวัติ ต้องเป็นของ "รถคันนี้" (ทะเบียนตรง)
    เบอร์เดียวกันแต่ทะเบียนอื่น = รถคันอื่นของลูกค้าคนเดิม ใช้แค่ดึงชื่อ/เบอร์ */
 function carCust(){
-  var pl=norm($("#plate").value);
+  var pl=pk($("#plate").value);
   if(!pl)return matchedCust();
-  return matchedCust().filter(function(m){return (S.listId&&S.listId===m.id)||(m.plate?norm(m.plate)===pl:true)});
+  var curRed=isRed($("#plate").value),lbl=S.car&&S.car.label;
+  return matchedCust().filter(function(m){
+    if(S.listId&&S.listId===m.id)return true;
+    var mp=pk(m.plate);if(!mp)return true;if(mp===pl)return true;
+    /* รถเคยมาตอนเป็นป้ายแดง แล้วได้ทะเบียนจริงแล้ว: เบอร์เดียวกัน + รุ่นเดียวกัน = คันเดิม */
+    return isRed(m.plate)&&!curRed&&!!lbl&&m.c===lbl;
+  });
 }
 function otherCars(){
-  var pl=norm($("#plate").value);if(!pl)return [];
-  return matchedCust().filter(function(m){return m.plate&&norm(m.plate)!==pl&&!(S.listId&&S.listId===m.id)});
+  var pl=pk($("#plate").value);if(!pl)return [];
+  var cc=carCust();return matchedCust().filter(function(m){return pk(m.plate)&&cc.indexOf(m)<0});
 }
 function matchedCust(){
-  var ph=digits($("#phone").value),pl=norm($("#plate").value);
+  var ph=digits($("#phone").value),pl=pk($("#plate").value);
   return S.customers.filter(function(m){
     return (S.listId&&S.listId===m.id)||(ph.length>=9&&digits(m.p)===ph)||(pl&&m.plate&&norm(m.plate)===pl);
   });
@@ -944,7 +957,7 @@ function matchedCust(){
 /* ทะเบียนที่อ่านได้อาจเพี้ยนบางตัวอักษร: เสนอเฉพาะรถที่ "เลขทะเบียน" ตรงกันและรุ่นเดียวกัน (ไม่เดาจากรุ่นอย่างเดียว) */
 function plateNum(p){var m=String(p||"").match(/(\d{1,4})\D*$/);return m?m[1]:""}
 function renderCands(){
-  var box=$("#cands"),pl=norm($("#plate").value),num=plateNum($("#plate").value);
+  var box=$("#cands"),pl=pk($("#plate").value),num=plateNum($("#plate").value);
   var hist=pl?S.jobs.some(function(j){return norm(j.plate)===pl}):false;
   if(!S.car||S.kind!=="car"||hist||S.listId==="none"||matchedCust().length||!num){box.innerHTML="";return}
   var lab=norm(S.car.label),c=[],seen={};
@@ -966,7 +979,7 @@ function renderCands(){
 }
 function lookup(){
   S.actWarr=[];
-  var box=$("#custInfo"),pl=norm($("#plate").value);
+  var box=$("#custInfo"),pl=pk($("#plate").value);
   var hist=pl?S.jobs.filter(function(j){return norm(j.plate)===pl}).sort(function(a,b){return b.createdAt-a.createdAt}):[];
   var mc=matchedCust(),cc=carCust(),oc=otherCars();
   if(!pl&&!mc.length){box.textContent="";renderCands();return}
@@ -1019,7 +1032,9 @@ function upsertCustomer(job){
   var cm=carCust()[0],c,force=false;
   if(cm){
     c=Object.assign({},cm);
-    if(!c.plate)c.plate=job.plate;if(!c.n&&job.name)c.n=job.name;if(!c.p&&job.phone)c.p=job.phone;
+    if(!c.plate)c.plate=job.plate;
+    else if(isRed(c.plate)&&job.plate&&!isRed(job.plate)&&pk(job.plate)){c.redPlate=c.plate;c.plate=job.plate;c.prov=job.prov||c.prov}
+    if(!c.n&&job.name)c.n=job.name;if(!c.p&&job.phone)c.p=job.phone;
   }else c={n:job.name,p:job.phone,c:job.car,plate:job.plate,g:"",e:"",sv:[]};
   if(job.lines.some(function(l){return l.g==="service"})){
     var ym=ymOf(mIdx(Date.now())),sv=(c.sv||[]).slice();
@@ -1199,6 +1214,8 @@ function pickCar(c){
   var auto={wash:c.w,tint:c.t,ppf:c.p,pk:c.k===1};
   S.car={label:c.b+" "+c.m,auto:auto,known:true,u:!!c.u};S.ctx=Object.assign({},auto,{ov:c.ov||null});S.ctxManual=false;
   $("#carQ").value=S.car.label;$("#carList").hidden=true;$("#carQ").setAttribute("aria-expanded","false");
+  /* รุ่นรถมีผลกับการจับคู่รถป้ายแดงเดิม → ค้นประวัติใหม่ */
+  if(pk($("#plate").value)&&$("#phone").value.trim())lookup();
   refresh();
 }
 /* รุ่นที่ไม่มีในตาราง: ไม่ลงไซส์ให้เอง พนักงานต้องเลือกเอง (หรือใช้ไซส์จากใบงานครั้งก่อนของรถคันนี้) */
@@ -1255,7 +1272,7 @@ var PROMPT=[
  "These are 1 to 3 photos of ONE customer's vehicle at a car detailing shop in Thailand. They may show the whole vehicle, its licence plate, and a small white Corner Space warranty sticker (usually inside the door frame) with handwritten fields: Warranty (the program name, e.g. Butterfly+, with the number of years in brackets), Expiry Date (day-month-year; the year is usually 2 digits in the Thai Buddhist calendar, e.g. 71 means 2571). The Contact number printed on the sticker is the shop's own: ignore it.",
  'Reply with only one JSON object: {"kind":"car"|"motorcycle"|"unknown","brand":string|null,"model":string|null,"plate":string|null,"plate_type":"red"|"normal"|"none"|"unknown","province":string|null,"cc":number|null,"color":string|null,"confidence":"high"|"medium"|"low","warranty":{"program":string|null,"years":number|null,"expiry":{"d":number,"m":number,"y":number}|null}|null}.',
  "brand and model: as sold in Thailand, in English letters (for example Honda and Civic, Honda and CR-V, Toyota and Hilux Revo, Mercedes-Benz and GLC). The Toyota Land Cruiser Prado / Land Cruiser 250 is model Prado.",
- "plate: the Thai licence plate characters and digits exactly as printed (for example 1กข 1234 or กษ 9941), without the province line (the province goes in the province field). Use null when the plate is not clearly legible. Never guess a plate. plate_type: \"red\" when the plate has a red background (a temporary dealer plate on a new car, usually with a red Thai-letter-and-digits number); \"normal\" for any other plate; \"none\" when the front or rear of the vehicle is clearly visible and has no plate fitted at all (new car from a showroom); \"unknown\" when you cannot tell.",
+ "plate: the Thai licence plate characters and digits exactly as printed (for example 1กข 1234 or กษ 9941), without the province line (the province goes in the province field). Use null when the plate is not clearly legible. Never guess a plate. plate_type: \"red\" when the plate has a red background (a temporary dealer plate on a new car, usually with a red Thai-letter-and-digits number). A red plate still has its own letters and digits: put exactly those in plate (for example ก 1234 or 1ก 1234), never the word ป้ายแดง, and zoom in on it carefully because the shop keeps history by this number; \"normal\" for any other plate; \"none\" when the front or rear of the vehicle is clearly visible and has no plate fitted at all (new car from a showroom); \"unknown\" when you cannot tell.",
  "cc: for a motorcycle, the engine displacement in cc if you can tell it from the model, otherwise null. Use null for cars.",
  "province: the province name printed under the plate number on the plate, in Thai (for example สระบุรี), or null if not legible.",
  "color: the body colour in Thai (for example ขาว, ดำ, เทา).",
@@ -1397,14 +1414,15 @@ function stickerItems(){
   return progItem({g:R.g,e:R.e,d:R.d,k:R.k});
 }
 function jobDoneNow(mi){
-  var k=norm($("#plate").value);if(!k)return false;
+  var k=pk($("#plate").value);if(!k)return false;
   return S.jobs.some(function(j){return norm(j.plate)===k&&(j.lines||[]).some(function(l){return l.g==="service"})&&mIdx(j.createdAt)===mi});
 }
 function warrState(){
   var mc=carCust(),its=[],seen={},now=Date.now(),mi=mIdx(now);
   mc.forEach(function(m){progItem(m).forEach(function(i){its.push(i)})});
   stickerItems().forEach(function(i){its.push(i)});
-  [$("#plate").value].concat(mc.map(function(m){return m.plate})).forEach(function(pl){var k=norm(pl);if(!k||seen[k])return;seen[k]=1;jobItems(pl).forEach(function(i){its.push(i)})});
+  var pls=[$("#plate").value];mc.forEach(function(m){pls.push(m.plate,m.redPlate)});
+  pls.forEach(function(pl){var k=pk(pl);if(!k||seen[k])return;seen[k]=1;jobItems(pl).forEach(function(i){its.push(i)})});
   var act=its.filter(function(i){return i.end&&i.end>now}),c0=mc[0];
   var rs={};act.forEach(function(i){dueMonthsOf(i).forEach(function(m){rs[m]=1})});
   var rounds=Object.keys(rs).map(Number).sort(function(a,b){return a-b});
@@ -1639,8 +1657,11 @@ function saveJob(){
     var phE=$("#phone").value.trim();if(digits(phE).length<9){toast(digits(phE).length?"เบอร์โทรไม่ครบ ตรวจอีกครั้ง":"ใส่เบอร์โทรลูกค้าก่อน (ชื่อไม่บังคับ)");return}
     var nmE=$("#cname").value.trim(),colE=$("#color").value.trim();
     /* อัปเดตข้อมูลลูกค้าในระบบให้ตรงกับที่แก้ (หาจากทะเบียนเดิมของใบงาน) */
-    try{var plE=norm(cur.plate||""),mcE=plE&&S.customers.filter(function(m){return m.plate&&norm(m.plate)===plE})[0];
-      if(mcE&&((nmE&&nmE!==mcE.n)||phE!==mcE.p))store.saveCustomer(Object.assign({},mcE,{n:nmE||mcE.n,p:phE})).catch(function(){})}catch(x){}
+    var plNew=!pk(cur.plate)?$("#plate").value.trim():"",prNew=plNew?$("#prov").value.trim():"";
+    if(plNew&&isRed(plNew)&&!pk(plNew)){toast("ใส่เลขป้ายแดงด้วย (ตัวอักษรและตัวเลขบนป้าย)");return}
+    try{var plE=norm(cur.plate||""),phD=digits(cur.phone||""),mcE=plE&&S.customers.filter(function(m){return m.plate&&norm(m.plate)===plE&&(!phD||digits(m.p||"")===phD)})[0];
+      if(mcE){var upE=Object.assign({},mcE,{n:nmE||mcE.n,p:phE});if(plNew&&pk(plNew)){upE.plate=plNew;if(prNew)upE.prov=prNew}
+        if(upE.n!==mcE.n||upE.p!==mcE.p||upE.plate!==mcE.plate)store.saveCustomer(upE).catch(function(){})}}catch(x){}
     var by=myId(),now2={};S.lines.forEach(function(l){now2[l.g+"|"+l.o]=lineName(l)});
     var rem=Object.keys(S.editKeys).filter(function(k){return !now2[k]}).map(function(k){return S.editNames[k]||k});
     var add=Object.keys(now2).filter(function(k){return !S.editKeys[k]}).map(function(k){return now2[k]});
@@ -1650,7 +1671,7 @@ function saveJob(){
     var moto0=S.kind==="moto";
     var patch={shots:Object.assign({},S.cshots||{}),checks:S.checks.slice(),confirms:S.confirms.slice(),cond:$("#cond").value.trim(),
       lines:S.lines.map(function(l){return {g:l.g,o:l.o,name:lineName(l),note:l.note.trim(),price:lineAmount(l),sun:l.sun||0,pn:l.pn||null,wy:isWarr(l)?wyOf(l):0}}).concat(otherLines()),
-      name:nmE,phone:phE,color:colE,discount:Number($("#discount").value)||0,deposit:Number($("#deposit").value)||0,total:t.total,editedBy:by,editedAt:Date.now(),edits:log};
+      name:nmE,phone:phE,color:colE,plate:plNew&&pk(plNew)?plNew:cur.plate,prov:prNew||cur.prov||"",discount:Number($("#discount").value)||0,deposit:Number($("#deposit").value)||0,total:t.total,editedBy:by,editedAt:Date.now(),edits:log};
     if(S.owner)Object.assign(patch,{car:S.car.label,wash:moto0?null:S.ctx.wash,tint:moto0?null:S.ctx.tint,ppf:moto0?null:S.ctx.ppf,pk:moto0?false:!!S.ctx.pk,cc:moto0?S.ctx.cc:null});
     S.saving=true;renderBar();
     updJob(S.editJobId,patch).then(function(){toast("บันทึกการแก้ไขแล้ว");resetForm();setTab("queue")}).catch(function(e){
@@ -1987,7 +2008,7 @@ function progItem(m){
   return [{kind:m.k||kindOfG(m.g),name:progOf(m),start:m.d?new Date(m.d).getTime():null,end:expOf(m)||null}];
 }
 function jobItems(plate){
-  var pl=norm(plate),out=[];if(!pl)return out;
+  var pl=pk(plate),out=[];if(!pl)return out;
   S.jobs.forEach(function(j){
     if(norm(j.plate)!==pl)return;
     (j.lines||[]).forEach(function(l){
@@ -2033,8 +2054,8 @@ function renderHist(){
   if(S.page!==2||!S.ctx){box.innerHTML="";return}
   var mc=carCust(),its=[],seen={};
   mc.forEach(function(m){progItem(m).forEach(function(i){its.push(i)})});
-  var plates=[$("#plate").value].concat(mc.map(function(m){return m.plate}));
-  plates.forEach(function(pl){var k=norm(pl);if(!k||seen[k])return;seen[k]=1;jobItems(pl).forEach(function(i){its.push(i)})});
+  var plates=[$("#plate").value];mc.forEach(function(m){plates.push(m.plate,m.redPlate)});
+  plates.forEach(function(pl){var k=pk(pl);if(!k||seen[k])return;seen[k]=1;jobItems(pl).forEach(function(i){its.push(i)})});
   its.sort(function(a,b){return (b.start||0)-(a.start||0)});
   var html="";
   var mi=mIdx(Date.now()),due=its.filter(function(it){return dueMonthsOf(it).indexOf(mi)>=0});
