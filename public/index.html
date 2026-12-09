@@ -135,6 +135,7 @@ textarea.in{min-height:76px;resize:vertical}
 .line .lp{text-align:right;font-variant-numeric:tabular-nums}
 .line .lp.missing{border-color:var(--yellow);box-shadow:0 0 0 2px color-mix(in srgb,var(--yellow) 40%,transparent)}
 .x{width:44px;height:44px;border:0;border-radius:10px;background:transparent;color:var(--muted);font-size:1.4rem;cursor:pointer}
+.x.armed{background:#d92d20;color:#fff}
 .x:hover{color:var(--danger)}
 @media (max-width:620px){.line{grid-template-columns:1fr 110px 44px}.line .lnw{grid-column:1/-1;order:3}}
 .empty{color:var(--muted);padding:14px 0}
@@ -1562,7 +1563,7 @@ function renderLines(){
   if(!S.lines.length){box.innerHTML='<p class="empty">ยังไม่ได้เลือกโปรแกรมจากกลุ่มด้านบน (ค่าบริการอื่น ๆ ดูได้ในแถบสรุปด้านล่าง)</p>';return}
   box.innerHTML=S.lines.map(function(l,i){
     var d=def(l),a=lineAmount(l),v=a!=null?a:"";
-    return '<div class="line'+tierCls(l.g,l.o)+'" data-i="'+i+'"><div class="lt"><b>'+esc(lineName(l))+"</b><small>"+esc(sizeLabel(d.g,d.o)+(d.o.desc?" · "+d.o.desc:""))+'</small></div>'+
+    return '<div class="line'+tierCls(l.g,l.o)+'" data-i="'+i+'" data-k="'+esc(l.g+"|"+l.o)+'"><div class="lt"><b>'+esc(lineName(l))+"</b><small>"+esc(sizeLabel(d.g,d.o)+(d.o.desc?" · "+d.o.desc:""))+'</small></div>'+
       '<div class="lnw"><input class="in ln" id="ln'+i+'" aria-label="รายละเอียด" placeholder="รายละเอียด เช่น รุ่นฟิล์ม ตำแหน่งที่ทำ" value="'+esc(l.note)+'">'+(tintExtra(l))+(isWarr(l)?'<input class="in lw" id="lw'+i+'" aria-label="ประกัน (ปี)" type="number" inputmode="decimal" min="0" step="0.5" placeholder="ประกัน (ปี)" value="'+wyOf(l)+'">':"")+"</div>"+
       '<input class="in lp'+(v===""?" missing":"")+'" id="lp'+i+'" aria-label="ราคา" type="number" inputmode="numeric" min="0" placeholder="ราคา" value="'+v+'">'+
       '<button type="button" class="x" aria-label="ลบรายการ">×</button></div>';
@@ -1613,11 +1614,20 @@ function renderCshots(){
   }).join("");
 }
 function refresh(){renderCshots();renderPage();renderCar();renderNav();renderCtx();renderHist();renderLines();renderBar();fdSave()}
+/* ลบโปรแกรมที่บันทึกไว้แล้ว (ตอนแก้ไขใบงาน): ต้องกดซ้ำภายใน 4 วิ กันกดพลาด */
+function armDel(key){
+  var now=Date.now();
+  if(S.delArm&&S.delArm.k===key&&now-S.delArm.t<4000){S.delArm=null;return true}
+  S.delArm={k:key,t:now};toast("กดอีกครั้งเพื่อลบโปรแกรมนี้");
+  var x=document.querySelector('.line[data-k="'+key+'"] .x');if(x)x.classList.add("armed");
+  setTimeout(function(){if(S.delArm&&S.delArm.k===key&&Date.now()-S.delArm.t>=4000){S.delArm=null;var y=document.querySelector('.line[data-k="'+key+'"] .x');if(y)y.classList.remove("armed")}},4100);
+  return false;
+}
 function toggleOpt(gid,oid){
   var g=G(gid);
   var i=-1;S.lines.forEach(function(l,k){if(l.g===gid&&l.o===oid)i=k});
   if(S.editJobId&&S.editKeys){
-    if(i>=0&&S.editKeys[gid+"|"+oid]){toast("ลบโปรแกรมที่ทำแล้วไม่ได้ เปลี่ยนเป็นโปรแกรมอื่นหรือแก้ราคาแทนได้");return}
+    if(i>=0&&S.editKeys[gid+"|"+oid]&&!armDel(gid+"|"+oid))return;
   }
   if(i>=0)S.lines.splice(i,1);
   else{
@@ -2386,7 +2396,7 @@ function wire(){
     if(e.target.classList.contains("lsun")){l.sun=+e.target.value;l.manual=null;refresh()}
   });
   $("#lines").addEventListener("click",function(e){
-    if(e.target.classList.contains("x")){var xi=+e.target.closest(".line").dataset.i,xl=S.lines[xi];if(S.editJobId&&xl&&S.editKeys&&S.editKeys[xl.g+"|"+xl.o]){toast("ลบโปรแกรมที่ทำแล้วไม่ได้ เปลี่ยนเป็นโปรแกรมอื่นหรือแก้ราคาแทนได้");return}S.lines.splice(xi,1);refresh()}
+    if(e.target.classList.contains("x")){var xi=+e.target.closest(".line").dataset.i,xl=S.lines[xi];if(S.editJobId&&xl&&S.editKeys&&S.editKeys[xl.g+"|"+xl.o]&&!armDel(xl.g+"|"+xl.o))return;S.lines.splice(xi,1);refresh()}
   });
   ["discount","deposit"].forEach(function(id){$("#"+id).addEventListener("input",renderBar)});
   renderOthers();
