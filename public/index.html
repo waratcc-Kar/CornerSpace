@@ -1006,12 +1006,12 @@ function lookup(){
   }
   if(last&&last.prov&&!$("#prov").value.trim())$("#prov").value=last.prov;
   var now=Date.now(),seen={},act=[];
-  cc.forEach(function(m){if(expOf(m)>now)act.push({n:progOf(m),exp:expOf(m)})});
+  cc.forEach(function(m){if(alive(expOf(m)))act.push({n:progOf(m),exp:expOf(m)})});
   hist.forEach(function(j){
-    if(j.legacy&&j.legacy.exp>now)act.push({n:j.legacy.n,exp:j.legacy.exp});
+    if(j.legacy&&alive(j.legacy.exp))act.push({n:j.legacy.n,exp:j.legacy.exp});
     (j.lines||[]).forEach(function(l){
       if(!isWarr(l))return;var y=wyOf(l);if(y<=0)return;
-      var exp=j.createdAt+y*365.25*864e5;if(exp>now)act.push({n:l.name,exp:exp});
+      var exp=j.createdAt+y*365.25*864e5;if(alive(exp))act.push({n:l.name,exp:exp});
     });
   });
   if(S.reg&&S.reg.e){var se=new Date(S.reg.e+"T23:59:59").getTime();if(se>now)act.push({n:"ป้ายรับประกัน "+S.reg.g,exp:se})}
@@ -1071,7 +1071,7 @@ function exportData(kind){
 function custStatus(m){
   var e=expOf(m);
   if(!e)return '<span class="tag">ไม่มีประกัน</span>';
-  return e>Date.now()?'<span class="tag member">ประกันถึง '+dfmt(e)+"</span>":'<span class="tag" style="background:var(--line);color:var(--muted)">หมดประกัน '+dfmt(e)+"</span>";
+  return alive(e)?'<span class="tag member">ประกันถึง '+dfmt(e)+"</span>":'<span class="tag" style="background:var(--line);color:var(--muted)">หมดประกัน '+dfmt(e)+"</span>";
 }
 function renderCustomers(){
   var imp=$("#custImport");
@@ -1424,7 +1424,7 @@ function warrState(){
   stickerItems().forEach(function(i){its.push(i)});
   var pls=[$("#plate").value];mc.forEach(function(m){pls.push(m.plate,m.redPlate)});
   pls.forEach(function(pl){var k=pk(pl);if(!k||seen[k])return;seen[k]=1;jobItems(pl).forEach(function(i){its.push(i)})});
-  var act=its.filter(function(i){return i.end&&i.end>now}),c0=mc[0];
+  var act=its.filter(function(i){return alive(i.end)}),c0=mc[0];
   var rs={};act.forEach(function(i){dueMonthsOf(i).forEach(function(m){rs[m]=1})});
   var rounds=Object.keys(rs).map(Number).sort(function(a,b){return a-b});
   return {active:act.length>0,due:act.some(function(i){return dueMonthsOf(i).indexOf(mi)>=0})||!!S.svcForce,done:!!(c0&&isDone(c0,mi))||jobDoneNow(mi),rounds:rounds};
@@ -2029,8 +2029,10 @@ function jobItems(plate){
   return out;
 }
 function custItems(m){return progItem(m).concat(jobItems(m.plate))}
+/* ประกันใช้ได้ถึงสิ้นวันหมดอายุ (วันหมดประกันยังรับบริการรอบสุดท้ายได้) */
+function alive(e){if(!e)return false;var t=new Date();t.setHours(0,0,0,0);return e>=t.getTime()}
 function dueMonthsOf(it){
-  if(!it.end||it.end<=Date.now())return [];
+  if(!alive(it.end))return [];
   var cur=it.end,now=Date.now(),out=[];
   for(var n=0;n<40;n++){
     if(it.start&&mIdx(cur)<=mIdx(it.start))break;
@@ -2055,7 +2057,7 @@ function histChips(items){
   if(!items.length)return "";
   var now=Date.now();
   return items.map(function(it){
-    var live=it.end&&it.end>now;
+    var live=alive(it.end);
     return '<span class="hchip '+it.kind+(live?"":" old")+'">'+KIND_I[it.kind]+"<b>"+KIND_L[it.kind]+"</b><span>"+esc(it.name)+" · "+(it.start?"ทำเมื่อ "+dstr(it.start):"ไม่ทราบวันที่ทำ")+(it.end?(live?" · ประกันถึง "+dstr(it.end):" · หมดประกัน "+dstr(it.end)):" · ไม่มีประกัน")+"</span></span>";
   }).join("");
 }
