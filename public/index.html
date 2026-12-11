@@ -934,6 +934,12 @@ var expOf=function(m){return m.e?new Date(m.e).getTime():0};
 var progOf=function(m){return (m.g||"ประกัน")+(m.c?" ("+m.c+")":"")};
 /* ข้อมูลลูกค้าในระบบเก็บแยกตามรถ: ประกัน/รอบเซอร์วิส/ประวัติ ต้องเป็นของ "รถคันนี้" (ทะเบียนตรง)
    เบอร์เดียวกันแต่ทะเบียนอื่น = รถคันอื่นของลูกค้าคนเดิม ใช้แค่ดึงชื่อ/เบอร์ */
+/* ทะเบียนนี้เคยมาร้านแล้ว (มีข้อมูลลูกค้าหรือใบงาน) → ยึดประวัติจากทะเบียน ไม่ต้องหา/ถามป้ายประกัน */
+function plateKnown(){
+  var pl=pk($("#plate").value);if(!pl)return false;
+  return S.customers.some(function(m){return pk(m.plate)===pl||pk(m.redPlate)===pl})||
+    S.jobs.some(function(j){return j.id!==S.editJobId&&pk(j.plate)===pl});
+}
 function carCust(){
   var pl=pk($("#plate").value);
   if(!pl)return matchedCust();
@@ -1320,7 +1326,7 @@ function onPhoto(files){
     });
   }).then(applyPhoto).then(function(){
     /* รถที่มีประกันในระบบอยู่แล้ว ใช้ข้อมูลเดิม ไม่ต้องหาแท็กในรูปซ้ำ */
-    if(S.kind==="car"&&!S.reg&&S.photos.length&&!(S.actWarr&&S.actWarr.length)){var prev=$("#photoStatus").textContent;setStatus("กำลังหาป้ายประกันในรูป...");return stickerPass().then(function(){
+    if(S.kind==="car"&&!S.reg&&S.photos.length&&!(S.actWarr&&S.actWarr.length)&&!plateKnown()){var prev=$("#photoStatus").textContent;setStatus("กำลังหาป้ายประกันในรูป...");return stickerPass().then(function(){
       if(S.reg){S.memberManual=false;lookup();setStatus("อ่านป้ายประกันได้: "+S.reg.g+(S.reg.e?" หมด "+dstr(new Date(S.reg.e+"T12:00:00").getTime()):"")+" ตรวจให้ตรงกับป้ายก่อนไปต่อ")}
       else setStatus((prev||"")+" · ไม่พบแท็กประกัน")
     })}
@@ -1391,6 +1397,7 @@ function applyPhoto(r){
   if(color)parts.push("สี"+color);
   if(S.reg)parts.push("ป้ายรับประกัน "+S.reg.g+(S.reg.e?" หมด "+dstr(new Date(S.reg.e+"T12:00:00").getTime()):" (อ่านวันหมดอายุไม่ได้)"));
   else if(S.kind==="car"&&S.actWarr&&S.actWarr.length)parts.push("ใช้ประกันเดิมในระบบ: "+S.actWarr.map(function(a){return a.n+" ถึง "+dfmt(a.exp)}).join(", "));
+  else if(S.kind==="car"&&plateKnown())parts.push("พบประวัติทะเบียนนี้ในระบบ");
   if(!parts.length){setStatus("อ่านข้อมูลจากรูปนี้ไม่ได้ ลองถ่ายให้เห็นตัวรถและป้ายชัดขึ้น หรือกรอกเองด้านล่าง",true);refresh();return}
   setStatus("อ่านได้: "+parts.join(" · ")+(r.confidence==="high"?"":(CONF[r.confidence]?" (ความมั่นใจ"+CONF[r.confidence]+")":"")+" ตรวจให้ตรงกับรถจริงก่อนไปต่อ"),r.confidence==="low"||ctxMissing());
   refresh();
@@ -1481,7 +1488,7 @@ function renderNav(){
     if(false){
       var nx=ws.rounds.slice(0,3).map(mLabel).join(", ");
       hintHtml='<div class="svchint"><span>Service Re-Coat ยังไม่ขึ้นเพราะเดือนนี้ไม่ใช่รอบของรถคันนี้ '+(nx?"(รอบถัดไป: "+esc(nx)+")":"")+'</span><button type="button" class="btn ghost sm" id="svcForce">เปิดโปรแกรม Service เอง</button></div>';
-    }else if(S.kind==="car"&&!ws.active){
+    }else if(S.kind==="car"&&!ws.active&&!plateKnown()){
       hintHtml=S.mxOpen?'<div class="svchint"><div class="mexp" style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span>วันหมดอายุจากป้ายประกัน (พ.ศ.):</span>'+
         '<input id="mxD" type="number" inputmode="numeric" placeholder="วัน" min="1" max="31" style="width:60px">'+
         '<input id="mxM" type="number" inputmode="numeric" placeholder="เดือน" min="1" max="12" style="width:70px">'+
