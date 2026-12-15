@@ -244,6 +244,8 @@ td .in{min-height:38px;padding:4px 8px;text-align:right;min-width:78px}
 .cal button.pick{border-color:var(--yellow);background:var(--navy);color:#fff;opacity:1}
 .cal button.booked{background:var(--blue);color:#fff;border-color:var(--blue);opacity:1}
 .cal button.today{box-shadow:0 0 0 2px var(--yellow) inset}
+.dayform{margin:12px 0}.dfgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}.dfgrid .in{width:100%}.dayform textarea.in{width:100%}
+@media (max-width:380px){.dfgrid{grid-template-columns:1fr}}
 .hchip{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:12px;padding:3px 10px;font-size:.85rem;background:var(--card);margin:0 6px 6px 0}
 .hchip svg{width:18px;height:18px;flex:none}
 .hchip.coating{color:var(--link)}.hchip.ppf{color:#a06a00}.hchip.tint{color:var(--muted)}
@@ -421,6 +423,7 @@ td .in{min-height:38px;padding:4px 8px;text-align:right;min-width:78px}
     <div class="monthnav"><button type="button" class="btn ghost sm" id="mPrev" aria-label="เดือนก่อนหน้า">‹</button><b id="mTitle"></b><button type="button" class="btn ghost sm" id="mNext" aria-label="เดือนถัดไป">›</button></div>
     <p class="hint" id="svcHint">ลูกค้าที่ยังอยู่ในประกัน ต้องกลับมารับบริการตรวจเช็กทุก 6 เดือน จองได้เฉพาะเดือนที่ถึงรอบ และรับวันละ 1 คันเท่านั้น</p>
     <div class="cal" id="cal"></div>
+    <div id="dayForm"></div>
     <h2>ลูกค้าที่ถึงรอบบริการเดือนนี้</h2>
     <div id="dueList"></div>
     <h2>นัดในเดือนนี้</h2>
@@ -585,7 +588,7 @@ var isRed=function(s){return /ป้ายแดง/.test(String(s||""))};
 
 var S={tab:"intake",page:1,nav:[],kind:"car",jobs:[],prices:{},draft:{},dirty:false,filter:"working",car:null,ctx:null,lines:[],checks:[],confirms:[],
   member:false,canWrite:true,mode:"local",loaded:false,slow:false,confirmDel:null,showText:null,saving:false,
-  listId:"",bk:{cid:"",mi:0,pick:"",msg:"",done:""},bookings:[],svcY:new Date().getFullYear(),svcM:new Date().getMonth(),bookFor:"",bookDel:"",svcText:"",customers:[],custLoaded:false,custEdit:"",custQ:"",custDel:"",importing:false,sumOpen:true,photos:[],maxImg:3,reg:null,reveal:false,edit:false,fail:false,okRead:false,memberManual:false,photoOK:undefined,photoBusy:false,ctl:null,shotUrl:null};
+  listId:"",bk:{cid:"",mi:0,pick:"",msg:"",done:""},bookings:[],svcY:new Date().getFullYear(),svcM:new Date().getMonth(),bookFor:"",bookDel:"",dayForm:"",dayDel:false,svcText:"",customers:[],custLoaded:false,custEdit:"",custQ:"",custDel:"",importing:false,sumOpen:true,photos:[],maxImg:3,reg:null,reveal:false,edit:false,fail:false,okRead:false,memberManual:false,photoOK:undefined,photoBusy:false,ctl:null,shotUrl:null};
 
 /* ---------- storage: shared db when available, this browser otherwise ---------- */
 var store=(function(){
@@ -2109,7 +2112,7 @@ function renderService(){
     var ds=y+"-"+pad2(mo+1)+"-"+pad2(d),b=bk[ds],dt=new Date(y,mo,d),past=dt<today||dt.getDay()===0,cls=[];
     var can=S.bookFor&&!b&&!past;
     if(b)cls.push("booked");if(can)cls.push("pick");if(past)cls.push("past");if(dt.getTime()===today.getTime())cls.push("today");
-    h+='<button type="button" class="'+cls.join(" ")+'" data-d="'+ds+'"'+(past||b?" disabled":"")+'><span>'+d+"</span>"+(b?"<small>"+esc(b.plate||b.name||"")+"</small>":"")+"</button>";
+    h+='<button type="button" class="'+cls.join(" ")+'" data-d="'+ds+'"'+(past?" disabled":"")+'><span>'+d+"</span>"+(b?"<small>"+esc(b.plate||b.name||"")+"</small>":"")+"</button>";
   }
   $("#cal").innerHTML=h;
   var who=S.bookFor&&S.customers.filter(function(c){return c.id===S.bookFor})[0];
@@ -2126,7 +2129,50 @@ function renderService(){
   $("#bookList").innerHTML=bl.length?bl.map(function(b){
     return '<article class="job"><div class="jh"><div><div class="plate">'+dstr(new Date(b.date+"T12:00:00").getTime())+" · "+esc(b.plate||"")+'</div><div>'+esc([b.name,b.phone,b.car].filter(Boolean).join(" · "))+'</div><div class="hint">'+esc(b.prog||"")+'</div></div><button type="button" class="btn ghost sm" data-sa="unbook" data-d="'+b.date+'">'+(S.bookDel===b.date?"ยืนยันยกเลิกนัด":"ยกเลิกนัด")+"</button></div></article>";
   }).join(""):'<p class="empty">ยังไม่มีนัดในเดือนนี้</p>';
+  renderDayForm(bk);
   updateSvcCount();
+}
+/* กดวันที่ในปฏิทินเพื่อลงนัดเอง (ลูกค้าคนไหนก็ได้ ไม่ต้องถึงรอบ) หรือแก้/ลบนัดที่มีอยู่ */
+function renderDayForm(bk){
+  var box=$("#dayForm"),ds=S.dayForm;if(!box)return;
+  if(!ds){box.innerHTML="";return}
+  var b=bk[ds]||{},f=function(id,lab,val,extra){return '<label class="f"><span>'+lab+'</span><input class="in" id="'+id+'" autocomplete="off" value="'+esc(val||"")+'"'+(extra||"")+'></label>'};
+  box.innerHTML='<div class="job dayform"><div class="jh"><div class="plate">'+(b.date?"แก้นัด":"ลงนัด")+' วันที่ '+dstr(new Date(ds+"T12:00:00").getTime())+'</div>'+
+    '<button type="button" class="linkbtn" data-df="close">ปิด</button></div>'+
+    '<div class="dfgrid">'+f("dfPlate","ทะเบียนรถ",b.plate)+f("dfPhone","เบอร์โทร",b.phone,' inputmode="tel"')+f("dfName","ชื่อลูกค้า",b.name)+f("dfCar","รุ่นรถ",b.car)+'</div>'+
+    '<label class="f"><span>รายละเอียด / โปรแกรมที่นัด</span><textarea class="in" id="dfProg" rows="2" placeholder="เช่น Service Re-Coat, ติดฟิล์ม, ล้างรถ 10 โมง">'+esc(b.prog||"")+'</textarea></label>'+
+    '<p class="hint" id="dfHint">'+(b.date?"":"พิมพ์ทะเบียนหรือเบอร์ ลูกค้าเดิมจะเติมชื่อและรุ่นรถให้เอง")+'</p>'+
+    '<div class="acts"><button type="button" class="btn primary" data-df="save">บันทึกนัด</button>'+
+    (b.date?'<button type="button" class="btn ghost" data-df="del">'+(S.dayDel?"กดอีกครั้งเพื่อลบนัด":"ลบนัด")+'</button>':"")+'</div></div>';
+}
+function dfFill(){
+  var pl=pk($("#dfPlate").value),ph=digits($("#dfPhone").value),m=null;
+  if(pl)m=S.customers.filter(function(c){return pk(c.plate)===pl})[0];
+  if(!m&&ph.length>=9)m=S.customers.filter(function(c){return digits(c.p||"")===ph})[0];
+  if(!m)return null;
+  if(!$("#dfName").value.trim())$("#dfName").value=m.n||"";
+  if(!$("#dfPhone").value.trim())$("#dfPhone").value=m.p||"";
+  if(!$("#dfCar").value.trim())$("#dfCar").value=m.c||"";
+  if(!$("#dfPlate").value.trim())$("#dfPlate").value=m.plate||"";
+  var hint=$("#dfHint");if(hint)hint.textContent="ลูกค้าเดิม: "+[m.n,m.c,m.plate].filter(Boolean).join(" · ");
+  return m;
+}
+function dayFormAct(act){
+  var ds=S.dayForm;if(!ds)return;
+  var old=S.bookings.filter(function(x){return x.date===ds})[0];
+  if(act==="close"){S.dayForm="";S.dayDel=false;renderService();return}
+  if(act==="del"){
+    if(!S.dayDel){S.dayDel=true;renderService();return}
+    S.dayDel=false;S.dayForm="";store.deleteBooking(ds).then(function(){toast("ลบนัดแล้ว")},function(){toast("ลบนัดไม่สำเร็จ ลองอีกครั้ง")});renderService();return;
+  }
+  if(act==="save"){
+    var m=dfFill(),plate=$("#dfPlate").value.trim(),phone=$("#dfPhone").value.trim(),name=$("#dfName").value.trim(),car=$("#dfCar").value.trim(),prog=$("#dfProg").value.trim();
+    if(!plate&&!phone&&!name){toast("ใส่ทะเบียน เบอร์ หรือชื่อลูกค้าอย่างน้อย 1 อย่าง");return}
+    var b={date:ds,cid:(old&&old.cid)||(m&&m.id)||("m"+Date.now().toString(36)),plate:plate,name:name,phone:phone,car:car,prog:prog,manual:true,createdAt:(old&&old.createdAt)||Date.now(),editedAt:Date.now()};
+    var go=function(){return store.saveBooking(b)};
+    (old?store.deleteBooking(ds).then(go):go()).then(function(){S.dayForm="";S.dayDel=false;toast("บันทึกนัดวันที่ "+dstr(new Date(ds+"T12:00:00").getTime())+" แล้ว");renderService()})
+      .catch(function(err){toast(err&&err.code==="taken"?"วันนี้มีรถนัดแล้ว รับวันละ 1 คัน เลือกวันอื่น":"บันทึกนัดไม่สำเร็จ ลองอีกครั้ง")});
+  }
 }
 function svcMsg(m,its,mi,bk){
   var mo=mi%12,yr=Math.floor(mi/12)+543;
@@ -2156,8 +2202,11 @@ function svcAct(btn){
   }
 }
 function bookDay(ds){
-  var m=S.customers.filter(function(c){return c.id===S.bookFor})[0];if(!m){toast("กด \"จองวัน\" ที่ลูกค้าด้านล่างก่อน แล้วค่อยเลือกวัน");return}
   var t0=new Date();t0.setHours(0,0,0,0);var dd0=new Date(ds+"T00:00:00");if(dd0<t0){toast("วันนั้นผ่านไปแล้ว เลือกวันอื่น");return}if(dd0.getDay()===0){toast("ร้านปิดวันอาทิตย์ เลือกวันอื่น");return}
+  var m=S.customers.filter(function(c){return c.id===S.bookFor})[0];
+  var taken=S.bookings.some(function(x){return x.date===ds});
+  if(!m){S.dayForm=ds;S.dayDel=false;renderService();setTimeout(function(){var f=$("#dayForm");if(f)f.scrollIntoView({block:"nearest",behavior:"smooth"});var i=$("#dfPlate");if(i&&!i.value)i.focus()},60);return}
+  if(taken){toast("วันนี้มีรถนัดแล้ว รับวันละ 1 คัน เลือกวันอื่น");return}
   var mi=S.svcY*12+S.svcM,e=dueFor(mi).filter(function(x){return x.m.id===m.id})[0];
   if(!e){toast("ลูกค้ารายนี้ไม่ถึงรอบบริการในเดือนนี้");return}
   var b={date:ds,cid:m.id,plate:m.plate||"",name:m.n||"",phone:m.p||"",car:m.c||"",prog:e.its.map(function(i){return i.name}).join(", "),createdAt:Date.now()};
@@ -2451,6 +2500,8 @@ function wire(){
   $("#svcHint").addEventListener("click",function(e){if(e.target.id==="bookCancel"){S.bookFor="";renderService()}});
   $("#dueList").addEventListener("click",function(e){var b=e.target.closest("[data-sa]");if(b)svcAct(b)});
   $("#bookList").addEventListener("click",function(e){var b=e.target.closest("[data-sa]");if(b)svcAct(b)});
+  $("#dayForm").addEventListener("click",function(e){var b=e.target.closest("[data-df]");if(b)dayFormAct(b.dataset.df)});
+  $("#dayForm").addEventListener("change",function(e){if(e.target.id==="dfPlate"||e.target.id==="dfPhone")dfFill()});
   $("#custQ").addEventListener("input",function(e){S.custQ=e.target.value;renderCustomers()});
   $("#custAdd").addEventListener("click",function(){S.custEdit="new";renderCustomers()});
   $("#custImport").addEventListener("click",function(e){if(e.target.id==="custImportBtn")importCustomers()});
